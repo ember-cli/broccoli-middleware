@@ -73,7 +73,10 @@ TestHTTPServer.prototype.request = function(urlPath, options) {
   const reqOptions = {
     method: 'GET',
     uri: `http://[${info.host}]:${info.port}${urlPath}`,
-    resolveWithFullResponse: options.resolveWithFullResponse === true
+    resolveWithFullResponse: options.resolveWithFullResponse === true,
+    headers: options.headers || {},
+    // when false, non-2xx responses (e.g. 416) resolve instead of rejecting
+    simple: options.simple !== false
   };
   return request(reqOptions);
 };
