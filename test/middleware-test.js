@@ -36,6 +36,31 @@ describe('broccoli-middleware', function() {
         });
     });
 
+    it('responds with 206 partial content for a range request', function() {
+      const watcher = RSVP.Promise.resolve({
+        'directory': fixture('basic-file')
+      });
+      const middleware = broccoliMiddleware(watcher, {
+        autoIndex: false
+      });
+
+      server = new TestHTTPServer(middleware);
+
+      return server.start()
+        .then((info) => {
+          return server.request('/noext', {
+            info,
+            headers: { range: 'bytes=1-2' },
+            resolveWithFullResponse: true
+          });
+        })
+        .then((res) => {
+          expect(res.statusCode).to.equal(206);
+          expect(res.headers['content-range']).to.equal('bytes 1-2/7');
+          expect(res.body).to.equal('on');
+        });
+    });
+
     it('responds with error if file not found', function(done) {
       const watcher = RSVP.Promise.resolve({
         'directory': fixture('basic-file')

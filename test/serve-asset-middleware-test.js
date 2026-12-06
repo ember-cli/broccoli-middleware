@@ -97,6 +97,106 @@ describe('serve-middleware', function() {
         });
     });
 
+    describe('range requests', function() {
+      // test/fixtures/basic-file/noext contains the 7 bytes "content"
+      function requestNoext(headers) {
+        const watcher = RSVP.Promise.resolve({
+          directory: fixture('basic-file')
+        });
+
+        const middleware = watcherMiddleware(watcher, {
+          autoIndex: false
+        });
+
+        server = new TestHTTPServer(middleware);
+        server.addMiddleware(serveAssetMiddleware);
+
+        return server.start().then(info => {
+          return server.request('/noext', {
+            info,
+            headers,
+            resolveWithFullResponse: true,
+            simple: false
+          });
+        });
+      }
+
+      it('advertises byte range support on full responses', function() {
+        return requestNoext({}).then(res => {
+          expect(res.statusCode).to.equal(200);
+          expect(res.headers['accept-ranges']).to.equal('bytes');
+          expect(res.body).to.equal('content');
+        });
+      });
+
+      it('responds with 206 and the requested bytes for a bounded range', function() {
+        return requestNoext({ range: 'bytes=0-3' }).then(res => {
+          expect(res.statusCode).to.equal(206);
+          expect(res.headers['content-range']).to.equal('bytes 0-3/7');
+          expect(res.headers['content-length']).to.equal('4');
+          expect(res.headers['content-type']).to.equal('application/octet-stream');
+          expect(res.body).to.equal('cont');
+        });
+      });
+
+      it('responds with 206 for an open-ended range', function() {
+        return requestNoext({ range: 'bytes=3-' }).then(res => {
+          expect(res.statusCode).to.equal(206);
+          expect(res.headers['content-range']).to.equal('bytes 3-6/7');
+          expect(res.body).to.equal('tent');
+        });
+      });
+
+      it('responds with 206 for a suffix range', function() {
+        return requestNoext({ range: 'bytes=-3' }).then(res => {
+          expect(res.statusCode).to.equal(206);
+          expect(res.headers['content-range']).to.equal('bytes 4-6/7');
+          expect(res.body).to.equal('ent');
+        });
+      });
+
+      it('clamps a range end that is past the end of the file', function() {
+        return requestNoext({ range: 'bytes=2-100' }).then(res => {
+          expect(res.statusCode).to.equal(206);
+          expect(res.headers['content-range']).to.equal('bytes 2-6/7');
+          expect(res.body).to.equal('ntent');
+        });
+      });
+
+      it('responds with 416 when the range starts past the end of the file', function() {
+        return requestNoext({ range: 'bytes=7-' }).then(res => {
+          expect(res.statusCode).to.equal(416);
+          expect(res.headers['content-range']).to.equal('bytes */7');
+          expect(res.body).to.equal('');
+        });
+      });
+
+      it('ignores a malformed range header and serves the full file', function() {
+        return requestNoext({ range: 'items=0-3' }).then(res => {
+          expect(res.statusCode).to.equal(200);
+          expect(res.body).to.equal('content');
+        });
+      });
+
+      it('serves the full file for multi-range requests', function() {
+        return requestNoext({ range: 'bytes=0-1,3-4' }).then(res => {
+          expect(res.statusCode).to.equal(200);
+          expect(res.headers['content-length']).to.equal('7');
+          expect(res.body).to.equal('content');
+        });
+      });
+
+      it('serves the full file when If-Range does not match Last-Modified', function() {
+        return requestNoext({
+          range: 'bytes=0-3',
+          'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT'
+        }).then(res => {
+          expect(res.statusCode).to.equal(200);
+          expect(res.body).to.equal('content');
+        });
+      });
+    });
+
     it('no response headers are set & it calls the next middleware when file is not found', function(done) {
       const watcher = RSVP.Promise.resolve({
         directory: fixture('basic-file')
